@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="INVISIBLE: Işık Üniversitesi Şile Kampüsü için erişilebilirlik engeli bildirme, erişilebilir rota ve empati uygulaması.">
+  <meta name="theme-color" content="#1b1f3b">
+  <title>INVISIBLE · Erişilebilir Şile Kampüsü</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">İçeriğe atla</a>
+
+  <!-- Renk körlüğü simülasyonu için SVG filtreleri -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <filter id="f-protanopia"><feColorMatrix type="matrix" values="0.567 0.433 0 0 0  0.558 0.442 0 0 0  0 0.242 0.758 0 0  0 0 0 1 0"/></filter>
+    <filter id="f-deuteranopia"><feColorMatrix type="matrix" values="0.625 0.375 0 0 0  0.7 0.3 0 0 0  0 0.3 0.7 0 0  0 0 0 1 0"/></filter>
+    <filter id="f-tritanopia"><feColorMatrix type="matrix" values="0.95 0.05 0 0 0  0 0.433 0.567 0 0  0 0.475 0.525 0 0  0 0 0 1 0"/></filter>
+    <filter id="f-achromatopsia"><feColorMatrix type="matrix" values="0.299 0.587 0.114 0 0  0.299 0.587 0.114 0 0  0.299 0.587 0.114 0 0  0 0 0 1 0"/></filter>
+  </svg>
+
+  <header class="topbar">
+    <div class="brand">
+      <img src="icons/icon.svg" alt="" width="32" height="32">
+      <div>
+        <h1>INVISIBLE</h1>
+        <p class="subtitle">Şile Kampüsü erişilebilirlik haritası</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button class="score-chip" id="scoreChip" title="Etki puanın">⭐ <span id="scoreChipValue">0</span><span class="sr-only"> etki puanı</span></button>
+      <button class="icon-btn" id="quickContrast" aria-pressed="false" title="Yüksek kontrast">
+        <span aria-hidden="true">◐</span><span class="sr-only">Yüksek kontrastı aç/kapat</span>
+      </button>
+    </div>
+  </header>
+
+  <div id="empathyStage">
+    <main id="main" tabindex="-1">
+
+      <!-- HARİTA -->
+      <section class="view active" id="view-map" aria-labelledby="h-map">
+        <h2 id="h-map" class="sr-only">Kampüs haritası ve engel bildirimleri</h2>
+        <div class="map-toolbar" role="toolbar" aria-label="Harita filtreleri">
+          <div class="seg" role="group" aria-label="Durum filtresi">
+            <button class="seg-btn active" data-status="all" aria-pressed="true">Tümü</button>
+            <button class="seg-btn" data-status="open" aria-pressed="false">Açık</button>
+            <button class="seg-btn" data-status="resolved" aria-pressed="false">Çözüldü</button>
+          </div>
+          <label class="sr-only" for="typeFilter">Engel türü</label>
+          <select id="typeFilter"></select>
+          <button class="btn ghost small" id="toggleList" aria-expanded="false" aria-controls="reportListPanel">☰ Liste</button>
+        </div>
+        <div id="map" role="application" aria-label="Şile Kampüsü haritası. Klavye ve ekran okuyucu kullanıcıları için Liste görünümü önerilir."></div>
+        <details class="map-legend"><summary>Lejant</summary><div id="legend"></div></details>
+        <aside id="reportListPanel" class="panel" hidden aria-labelledby="h-list">
+          <div class="panel-head">
+            <h3 id="h-list">Bildirilen engeller</h3>
+            <button class="icon-btn" id="closeList" aria-label="Listeyi kapat">✕</button>
+          </div>
+          <p class="muted" id="listSummary"></p>
+          <ul id="reportList" class="card-list"></ul>
+        </aside>
+        <div class="fab-row">
+          <button class="fab secondary" id="locateBtn" aria-label="Konumumu göster">📍</button>
+          <button class="fab" id="addReportBtn">＋ Engel bildir</button>
+        </div>
+        <div class="placing-hint" id="placingHint" hidden role="status">
+          Engelin yerini seçmek için haritaya dokun.
+          <button class="btn small" id="useCenterBtn">Harita merkezini kullan</button>
+          <button class="btn ghost small" id="cancelPlacing">Vazgeç</button>
+        </div>
+      </section>
+
+      <!-- ROTA -->
+      <section class="view" id="view-route" aria-labelledby="h-route">
+        <div class="view-inner">
+          <h2 id="h-route">Erişilebilir rota</h2>
+          <p class="muted">Binalar, yurtlar, sosyal alanlar ve Şile yönündeki duraklar arasında profiline uygun, engellere takılmayan güzergâhı bul.</p>
+          <form id="routeForm" class="stack">
+            <div class="field">
+              <label for="routeFrom">Nereden</label>
+              <select id="routeFrom" required></select>
+            </div>
+            <button type="button" class="btn ghost small swap" id="swapRoute" aria-label="Başlangıç ve varış noktalarını değiştir">⇅ Yer değiştir</button>
+            <div class="field">
+              <label for="routeTo">Nereye</label>
+              <select id="routeTo" required></select>
+            </div>
+            <div class="field">
+              <label for="routeProfile">Rota profili</label>
+              <select id="routeProfile">
+                <option value="wheelchair">♿ Tekerlekli sandalye (merdivensiz, az eğimli)</option>
+                <option value="visual">🦯 Görme engelli (kılavuz yüzeyli, aydınlık)</option>
+                <option value="hearing">🧏 İşitme engelli (görsel yönlendirmeli)</option>
+                <option value="standard">🚶 Standart (en kısa)</option>
+              </select>
+            </div>
+            <label class="check"><input type="checkbox" id="avoidOpen" checked> Açık engellerin bulunduğu yollardan kaçın</label>
+            <button class="btn primary" type="submit">Rotayı bul</button>
+          </form>
+          <div id="routeResult" aria-live="polite"></div>
+          <div id="routeMap" class="mini-map" aria-hidden="true"></div>
+        </div>
+      </section>
+
+      <!-- EMPATİ -->
+      <section class="view" id="view-empathy" aria-labelledby="h-empathy">
+        <div class="view-inner">
+          <h2 id="h-empathy">Empati modları</h2>
+          <p class="muted">Bir mod seç; tüm uygulama ekranı o algı biçimiyle görünür. Haritaya geçip kampüste yol bulmayı dene. Mod açıkken alttaki kırmızı şeritten hemen kapatabilirsin.</p>
+          <div class="empathy-grid" role="radiogroup" aria-label="Empati modu">
+            <button class="emp-card" role="radio" aria-checked="true" data-mode="none">
+              <span class="emp-ico" aria-hidden="true">👁️</span><strong>Kapalı</strong><small>Normal görünüm</small>
+            </button>
+            <button class="emp-card" role="radio" aria-checked="false" data-mode="blur">
+              <span class="emp-ico" aria-hidden="true">🌫️</span><strong>Bulanık görme</strong><small>Katarakt, kırma kusurları</small>
+            </button>
+            <button class="emp-card" role="radio" aria-checked="false" data-mode="protanopia">
+              <span class="emp-ico" aria-hidden="true">🔴</span><strong>Protanopi</strong><small>Kırmızıyı algılayamama</small>
+            </button>
+            <button class="emp-card" role="radio" aria-checked="false" data-mode="deuteranopia">
+              <span class="emp-ico" aria-hidden="true">🟢</span><strong>Döteranopi</strong><small>Yeşili algılayamama</small>
+            </button>
+            <button class="emp-card" role="radio" aria-checked="false" data-mode="tritanopia">
+              <span class="emp-ico" aria-hidden="true">🔵</span><strong>Tritanopi</strong><small>Mavi-sarı ayrımı yok</small>
+            </button>
+            <button class="emp-card" role="radio" aria-checked="false" data-mode="achromatopsia">
+              <span class="emp-ico" aria-hidden="true">⚫</span><strong>Akromatopsi</strong><small>Tam renk körlüğü</small>
+            </button>
+            <button class="emp-card" role="radio" aria-checked="false" data-mode="tunnel">
+              <span class="emp-ico" aria-hidden="true">⭕</span><strong>Tünel görüşü</strong><small>Glokom, retinitis pigmentosa</small>
+            </button>
+          </div>
+          <div class="field" id="intensityField">
+            <label for="empIntensity">Şiddet: <output id="empIntensityOut">50</output>%</label>
+            <input type="range" id="empIntensity" min="10" max="100" value="50">
+          </div>
+          <article class="info-card" id="empInfo" aria-live="polite"></article>
+          <div class="info-card">
+            <h3>Mini görev</h3>
+            <p>Bir mod açıkken Harita sekmesine geç ve <strong>kırmızı (açık)</strong> engelleri <strong>yeşil (çözüldü)</strong> olanlardan ayırmaya çalış. Sonra Rota sekmesindeki yazıları okumayı dene. Ne kadar zorlandın?</p>
+            <p class="muted">Bu deneyimden sonra INVISIBLE'ın neden renk yerine simge ve metin de kullandığını fark edeceksin.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- PUAN -->
+      <section class="view" id="view-impact" aria-labelledby="h-impact">
+        <div class="view-inner">
+          <h2 id="h-impact">Etki puanı</h2>
+          <div class="score-hero">
+            <div class="score-ring" id="scoreRing" role="img" aria-label="">
+              <span id="scoreValue">0</span><small>puan</small>
+            </div>
+            <div>
+              <p class="level" id="levelName">Gözlemci</p>
+              <div class="progress" aria-hidden="true"><div id="levelBar"></div></div>
+              <p class="muted" id="levelNext"></p>
+            </div>
+          </div>
+          <h3>Nasıl puan kazanırım?</h3>
+          <ul class="points-table">
+            <li><span>Yeni engel bildirimi</span><b>+10</b></li>
+            <li><span>Bildirime fotoğraf ekleme</span><b>+5</b></li>
+            <li><span>Başkasının bildirimini doğrulama</span><b>+2</b></li>
+            <li><span>Bir engelin çözüldüğünü işaretleme</span><b>+15</b></li>
+            <li><span>Erişilebilir rota oluşturma (günde 3 kez)</span><b>+1</b></li>
+            <li><span>Tüm empati modlarını deneme</span><b>+20</b></li>
+          </ul>
+          <h3>Rozetler</h3>
+          <ul class="badges" id="badgeList"></ul>
+          <h3>Kampüs sıralaması</h3>
+          <ol class="leaderboard" id="leaderboard"></ol>
+          <h3>Kampüs istatistikleri</h3>
+          <div class="stats" id="campusStats"></div>
+          <h3>Son etkinliklerin</h3>
+          <ul class="activity" id="activityList"></ul>
+        </div>
+      </section>
+
+      <!-- PROFİL -->
+      <section class="view" id="view-profile" aria-labelledby="h-profile">
+        <div class="view-inner">
+          <h2 id="h-profile">Profil ve erişilebilirlik</h2>
+          <form id="profileForm" class="stack">
+            <div class="field">
+              <label for="displayName">Görünen ad</label>
+              <input id="displayName" type="text" maxlength="30" autocomplete="nickname">
+            </div>
+            <div class="field">
+              <label for="userRole">Kampüsteki rolün</label>
+              <select id="userRole">
+                <option value="student">Öğrenci</option>
+                <option value="academic">Akademisyen</option>
+                <option value="staff">İdari personel</option>
+                <option value="visitor">Ziyaretçi</option>
+              </select>
+            </div>
+            <fieldset>
+              <legend>Erişilebilirlik profili</legend>
+              <div class="profile-grid">
+                <label class="profile-opt"><input type="radio" name="profile" value="wheelchair"><span>♿<b>Tekerlekli sandalye</b></span></label>
+                <label class="profile-opt"><input type="radio" name="profile" value="visual"><span>🦯<b>Görme engelli</b></span></label>
+                <label class="profile-opt"><input type="radio" name="profile" value="hearing"><span>🧏<b>İşitme engelli</b></span></label>
+                <label class="profile-opt"><input type="radio" name="profile" value="standard"><span>🚶<b>Standart / Destekçi</b></span></label>
+              </div>
+              <p class="muted small" id="profileHint"></p>
+            </fieldset>
+            <fieldset>
+              <legend>Görüntü ve uyarılar</legend>
+              <label class="switch"><input type="checkbox" id="setLargeText"><span>Büyük yazı</span></label>
+              <label class="switch"><input type="checkbox" id="setContrast"><span>Yüksek kontrast</span></label>
+              <label class="switch"><input type="checkbox" id="setVisualAlerts"><span>Görsel uyarılar (ekran yanıp söner, titreşim)</span></label>
+              <label class="switch"><input type="checkbox" id="setTts"><span>Rota tariflerini sesli oku</span></label>
+              <label class="switch"><input type="checkbox" id="setStt"><span>Sesten metne (bildirimleri konuşarak yaz)</span></label>
+              <label class="switch"><input type="checkbox" id="setReduceMotion"><span>Animasyonları azalt</span></label>
+              <label class="switch"><input type="checkbox" id="setSpacing"><span>Geniş satır ve harf aralığı (disleksi dostu)</span></label>
+            </fieldset>
+            <button class="btn primary" type="submit">Kaydet</button>
+          </form>
+          <div class="info-card">
+            <h3>Sesten metne dene</h3>
+            <p class="muted">Mikrofon tuşuna bas ve konuş; söylediklerin aşağıda yazıya dönüşür. İşitme engelli kullanıcılar bunu yanındaki kişinin konuşmasını okumak için de kullanabilir.</p>
+            <button class="btn" id="liveCaptionBtn" aria-pressed="false">🎤 Canlı altyazıyı başlat</button>
+            <p id="liveCaption" class="caption-box" aria-live="polite"></p>
+          </div>
+          <div class="info-card">
+            <h3>Veriler</h3>
+            <p class="muted">Bu sürüm verileri yalnızca bu cihazda saklar. Ortak bir sunucuya bağlama adımları README dosyasında.</p>
+            <div class="row">
+              <button class="btn ghost" id="exportData">Verileri dışa aktar (JSON)</button>
+              <button class="btn danger ghost" id="resetData">Demoyu sıfırla</button>
+            </div>
+          </div>
+          <p class="muted small center">INVISIBLE · Işık Üniversitesi Şile Kampüsü sosyal sorumluluk projesi</p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="tunnelOverlay" aria-hidden="true"></div>
+  <div id="empathyBar" hidden>
+    <span id="empathyBarText">Empati modu açık</span>
+    <button class="btn small" id="empathyOff">Kapat</button>
+  </div>
+
+  <nav class="tabbar" aria-label="Ana menü">
+    <button class="tab active" data-view="map" aria-current="page"><span aria-hidden="true">🗺️</span>Harita</button>
+    <button class="tab" data-view="route"><span aria-hidden="true">🧭</span>Rota</button>
+    <button class="tab" data-view="empathy"><span aria-hidden="true">👓</span>Empati</button>
+    <button class="tab" data-view="impact"><span aria-hidden="true">⭐</span>Puan</button>
+    <button class="tab" data-view="profile"><span aria-hidden="true">👤</span>Profil</button>
+  </nav>
+
+  <!-- Engel bildirimi formu -->
+  <dialog id="reportDialog" aria-labelledby="h-report">
+    <form method="dialog" id="reportForm" class="stack">
+      <h2 id="h-report">Engel bildir</h2>
+      <p class="muted small" id="reportCoords"></p>
+      <div class="field">
+        <label for="reportType">Engel türü</label>
+        <select id="reportType" required></select>
+      </div>
+      <div class="field">
+        <label for="reportTitle">Kısa başlık</label>
+        <input id="reportTitle" required maxlength="80" placeholder="Örn. Kütüphane girişinde rampa yok">
+      </div>
+      <div class="field">
+        <label for="reportDesc">Açıklama</label>
+        <div class="with-mic">
+          <textarea id="reportDesc" rows="3" maxlength="500" placeholder="Engeli ve kimleri etkilediğini anlat"></textarea>
+          <button type="button" class="icon-btn mic" id="micBtn" aria-label="Açıklamayı sesle yaz" aria-pressed="false">🎤</button>
+        </div>
+      </div>
+      <div class="field">
+        <span class="label" id="sevLabel">Ciddiyet</span>
+        <div class="seg" role="radiogroup" aria-labelledby="sevLabel">
+          <label class="seg-radio"><input type="radio" name="severity" value="1"> Düşük</label>
+          <label class="seg-radio"><input type="radio" name="severity" value="2" checked> Orta</label>
+          <label class="seg-radio"><input type="radio" name="severity" value="3"> Geçilemez</label>
+        </div>
+      </div>
+      <div class="field">
+        <label for="reportPhoto">Fotoğraf (isteğe bağlı, +5 puan)</label>
+        <input id="reportPhoto" type="file" accept="image/*" capture="environment">
+        <img id="photoPreview" alt="Seçilen fotoğrafın önizlemesi" hidden>
+      </div>
+      <div class="row end">
+        <button class="btn ghost" value="cancel" formnovalidate>Vazgeç</button>
+        <button class="btn primary" id="submitReport" value="submit">Gönder</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Bildirim detayı -->
+  <dialog id="detailDialog" aria-labelledby="h-detail">
+    <div class="stack" id="detailBody"></div>
+  </dialog>
+
+  <!-- İlk açılış -->
+  <dialog id="onboardDialog" aria-labelledby="h-onboard">
+    <form method="dialog" class="stack" id="onboardForm">
+      <h2 id="h-onboard">INVISIBLE'a hoş geldin</h2>
+      <p>Şile Kampüsü'ndeki görünmeyen engelleri birlikte görünür kılalım. Sana en uygun deneyim için bir profil seç; daha sonra Profil sekmesinden değiştirebilirsin.</p>
+      <div class="profile-grid">
+        <label class="profile-opt"><input type="radio" name="obProfile" value="wheelchair"><span>♿<b>Tekerlekli sandalye</b></span></label>
+        <label class="profile-opt"><input type="radio" name="obProfile" value="visual"><span>🦯<b>Görme engelli</b></span></label>
+        <label class="profile-opt"><input type="radio" name="obProfile" value="hearing"><span>🧏<b>İşitme engelli</b></span></label>
+        <label class="profile-opt"><input type="radio" name="obProfile" value="standard" checked><span>🚶<b>Standart / Destekçi</b></span></label>
+      </div>
+      <div class="field">
+        <label for="obName">Adın (sıralamada görünür)</label>
+        <input id="obName" maxlength="30" placeholder="Örn. Pınar">
+      </div>
+      <button class="btn primary" value="ok">Başla</button>
+    </form>
+  </dialog>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+  <div id="flash" aria-hidden="true"></div>
+
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/a11y.js"></script>
+  <script src="js/routing.js"></script>
+  <script src="js/map.js"></script>
+  <script src="js/empathy.js"></script>
+  <script src="js/impact.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
